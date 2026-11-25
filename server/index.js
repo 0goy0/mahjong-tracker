@@ -131,6 +131,7 @@ function applyEffects(before, { poolKeys = [], playerIds = [], broadcastGameIds 
   botApi?.updateRankTitles([...new Set([...playerIds, ...crownRefresh, ...seasonCrownRefresh])], before.prevRatings);
   for (const gid of broadcastGameIds) botApi?.postGameBroadcast(gid);
   botApi?.announceMilestones(playerIds, unlocksSince(playerIds, before.preEarned));
+  snapshotDb();
 }
 
 const app = express();
@@ -143,6 +144,27 @@ const DATA_DIR = process.env.TRACKER_DB
   : path.join(__dirname, '..', 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+// Rolling on-write backups: every game log/edit/delete funnels through
+// applyEffects, which calls snapshotDb() to copy the whole DB into data/backups,
+// keeping the newest 14. VACUUM INTO is a consistent snapshot even with the live
+// WAL. Best-effort: a backup failure must never break the request.
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+function snapshotDb() {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const dest = path.join(BACKUP_DIR, `tracker-${ts}.db`);
+    db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
+    const files = fs.readdirSync(BACKUP_DIR)
+      .filter(f => /^tracker-.*\.db$/.test(f)).sort();
+    for (const f of files.slice(0, -14)) {
+      try { fs.unlinkSync(path.join(BACKUP_DIR, f)); } catch (e) {}
+    }
+  } catch (err) {
+    console.error('snapshotDb failed:', err.message);
+  }
+}
 
 const avatarStorage = multer.diskStorage({
   destination: UPLOADS_DIR,
@@ -1614,6 +1636,17 @@ try {
   botApi = require('./bot')({ recomputePool, recomputeSeasonForDate, captureBefore, applyEffects });
 } catch (err) {
   console.error('Telegram bot failed to start:', err.message);
+}
+
+// Webhook receive route (Fly.io Sprite): Telegram POSTs updates here, which wakes
+// the sleeping Sprite. Only mounted in webhook mode (PUBLIC_URL set). This is a
+// POST, so the GET '*' catch-all above never intercepts it.
+if (botApi && botApi.webhookPath) {
+  app.post(botApi.webhookPath, (req, res) => {
+    try { botApi.processUpdate(req.body); } catch (e) { console.error('processUpdate error:', e.message); }
+    res.sendStatus(200);
+  });
+  console.log('Webhook route mounted at', botApi.webhookPath);
 }
 
 // One-time: the flat-K=200 migration reshapes ratings on the recompute above.

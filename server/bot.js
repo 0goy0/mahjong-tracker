@@ -1602,18 +1602,24 @@ module.exports = function startBot({ recomputePool, recomputeSeasonForDate, capt
   // getUpdates reuses whatever filter Telegram last remembered for this token
   // (e.g. ['message'] left over from a prior webhook) — which silently drops
   // button taps while /commands keep working. Listing them here overrides that.
-  const bot = new TelegramBot(TOKEN, {
-    polling: {
-      params: {
-        allowed_updates: JSON.stringify([
-          'message', 'edited_message', 'callback_query', 'my_chat_member',
-        ]),
-      },
-    },
-  });
-  // Belt-and-braces: make sure no stale webhook is hijacking updates.
-  bot.deleteWebHook({ drop_pending_updates: false }).catch(() => {});
-  console.log('Telegram bot started (polling)');
+  // Transport: webhook when PUBLIC_URL is set (Fly.io Sprite — lets the VM sleep
+  // and wake on Telegram's inbound POST), otherwise polling (local / Railway).
+  const ALLOWED_UPDATES = ['message', 'edited_message', 'callback_query', 'my_chat_member'];
+  const USE_WEBHOOK = !!process.env.PUBLIC_URL;
+  const WEBHOOK_PATH = `/bot/${process.env.WEBHOOK_SECRET || 'hook'}`;
+  const bot = new TelegramBot(TOKEN, USE_WEBHOOK
+    ? { webHook: false }
+    : { polling: { params: { allowed_updates: JSON.stringify(ALLOWED_UPDATES) } } });
+  if (USE_WEBHOOK) {
+    const url = `${process.env.PUBLIC_URL.replace(/\/$/, '')}${WEBHOOK_PATH}`;
+    bot.setWebHook(url, { allowed_updates: ALLOWED_UPDATES })
+      .then(() => console.log('Telegram bot started (webhook):', url))
+      .catch(e => console.error('setWebHook failed:', e.message));
+  } else {
+    // Belt-and-braces: make sure no stale webhook is hijacking updates.
+    bot.deleteWebHook({ drop_pending_updates: false }).catch(() => {});
+    console.log('Telegram bot started (polling)');
+  }
 
   // Multi-bot group: this chat also has the daily-games bot, and some command
   // names overlap (/link, /help, /start). Honor Telegram's "/cmd@username"
@@ -2454,6 +2460,8 @@ module.exports = function startBot({ recomputePool, recomputeSeasonForDate, capt
   });
 
   return {
+    processUpdate: (update) => bot.processUpdate(update),
+    webhookPath: USE_WEBHOOK ? WEBHOOK_PATH : null,
     updateRankTitles: rankUpdater,
     postGameBroadcast: broadcaster,
     deleteGameBroadcast: (gameId) => deleteGameBroadcast(bot, gameId),
