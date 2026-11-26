@@ -1458,6 +1458,10 @@ function buildAchievementsCatalog(playerId = null) {
 }
 
 // ── N-word counter (group novelty) ───────────────────────────────────────────
+// Telegram user ids that are NEVER counted (set NW_EXCLUDE_IDS=id1,id2 in env).
+const NW_EXCLUDE = new Set(
+  (process.env.NW_EXCLUDE_IDS || '').split(',').map(s => Number(s.trim())).filter(Boolean)
+);
 // Counts how many times each person drops the word, per Telegram user. Detection
 // is per-TOKEN so it won't merge across words: each whitespace-separated token is
 // lowercased, de-leeted (1→i, 3→e, 0→o, 4/@→a, $/5→s), stripped of punctuation,
@@ -1551,6 +1555,7 @@ function nwCredit(db, msg, delta) {
 
 function countNword(db, bot, msg) {
   if (!msg || !msg.from) return;
+  if (NW_EXCLUDE.has(msg.from.id)) return; // excluded users are never counted
   const content = msg.text || msg.caption || '';
   if (!content || content.startsWith('/')) return; // ignore commands
   const chatId = msg.chat.id;
