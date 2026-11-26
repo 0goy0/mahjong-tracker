@@ -5,5 +5,5 @@ data/
 *.db
 .DS_Store
 .claude/settings.local.json
-.sprite/
+.sprite
 .env.sprite
