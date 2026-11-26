@@ -186,6 +186,19 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use('/uploads', express.static(UPLOADS_DIR)); // generous limit so restore uploads fit
 
+// Admin guard: destructive / bot-spam endpoints require a shared secret when
+// ADMIN_TOKEN is set (it is on the public Fly Sprite; unset locally -> open).
+// Send it as the 'x-admin-token' header or ?admin_token= query param. Normal
+// player/game CRUD stays open so the website keeps working.
+function requireAdmin(req, res, next) {
+  const need = process.env.ADMIN_TOKEN;
+  if (!need) return next();
+  const got = req.get('x-admin-token') || req.query.admin_token;
+  if (got === need) return next();
+  return res.status(403).json({ error: 'admin token required' });
+}
+app.use('/api/admin', requireAdmin);
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 // Greedy settlement: match each loser's debt to winners in turn. Always produces
@@ -1456,7 +1469,7 @@ app.get('/api/backup', (_req, res) => {
 
 // Replace ALL data with a backup snapshot. Destructive by design (the client
 // confirms first). Preserves ids; recomputes every pool afterward.
-app.post('/api/restore', (req, res) => {
+app.post('/api/restore', requireAdmin, (req, res) => {
   try {
     const body = req.body || {};
     if (body.app !== 'mahjong-tracker' || !Array.isArray(body.players) || !Array.isArray(body.games)) {
