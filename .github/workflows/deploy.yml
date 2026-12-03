@@ -1,0 +1,35 @@
+name: Deploy to Fly.io Sprite
+
+# Deploys the live bot + website whenever main is updated (merge/push), plus a
+# manual "Run workflow" button. Requires repo secret SPRITE_TOKEN (a sprite CLI
+# token in the form org-slug/org-id/token-id/token-value).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sprite-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install sprite CLI
+        run: |
+          curl -fsSL https://sprites.dev/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Authenticate & select sprite
+        run: |
+          sprite auth setup --token "$SPRITE_TOKEN"
+          sprite use mahjong-tracker -o brennengoy2004-gmail-com
+        env:
+          SPRITE_TOKEN: ${{ secrets.SPRITE_TOKEN }}
+
+      - name: Deploy (pull + build + restart on the Sprite)
+        run: cat scripts/deploy.sh | sprite exec --stdin -- sh
