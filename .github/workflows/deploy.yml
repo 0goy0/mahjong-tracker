@@ -24,12 +24,10 @@ jobs:
           curl -fsSL https://sprites.dev/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Authenticate & select sprite
-        run: |
-          sprite auth setup --token "$SPRITE_TOKEN"
-          sprite use mahjong-tracker -o brennengoy2004-gmail-com
+      - name: Authenticate
+        run: sprite auth setup --token "$SPRITE_TOKEN"
         env:
           SPRITE_TOKEN: ${{ secrets.SPRITE_TOKEN }}
 
       - name: Deploy (pull + build + restart on the Sprite)
-        run: cat scripts/deploy.sh | sprite exec --stdin -- sh
+        run: cat scripts/deploy.sh | sprite exec -o brennengoy2004-gmail-com -s mahjong-tracker --stdin -- sh
