@@ -173,14 +173,28 @@ const avatarStorage = multer.diskStorage({
     cb(null, `avatar_${req.params.id}_${Date.now()}${ext}`);
   },
 });
+const AVATAR_MAX_MB = 25;
 const uploadAvatar = multer({
   storage: avatarStorage,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: AVATAR_MAX_MB * 1024 * 1024 }, // generous — modern phone photos run 6-12MB+
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) cb(null, true);
     else cb(new Error('Images only'));
   },
 });
+// Wrap multer so its errors (too large / wrong type) return a clear JSON message
+// instead of bubbling up as a generic 500 HTML page.
+function avatarUpload(req, res, next) {
+  uploadAvatar.single('avatar')(req, res, (err) => {
+    if (err) {
+      const msg = err.code === 'LIMIT_FILE_SIZE'
+        ? `Image too large — please use one under ${AVATAR_MAX_MB}MB.`
+        : (err.message || 'Upload failed');
+      return res.status(400).json({ error: msg });
+    }
+    next();
+  });
+}
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -1522,7 +1536,7 @@ app.post('/api/restore', requireAdmin, (req, res) => {
 
 // ─── Avatar upload ───────────────────────────────────────────────────────────
 
-app.post('/api/players/:id/avatar', uploadAvatar.single('avatar'), (req, res) => {
+app.post('/api/players/:id/avatar', avatarUpload, (req, res) => {
   try {
     const player = db.prepare('SELECT * FROM players WHERE id = ?').get(req.params.id);
     if (!player) return res.status(404).json({ error: 'Player not found' });
