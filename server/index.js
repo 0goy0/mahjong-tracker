@@ -200,6 +200,16 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use('/uploads', express.static(UPLOADS_DIR)); // generous limit so restore uploads fit
 
+// Lightweight request log for /api and /bot (not static assets), so keep-warm
+// pings and webhook deliveries are visible in the service log for debugging.
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/bot')) {
+    const p = req.path.startsWith('/bot/') ? '/bot/***' : req.path;
+    console.log(`[req] ${new Date().toISOString()} ${req.method} ${p}`);
+  }
+  next();
+});
+
 // Admin guard: destructive / bot-spam endpoints require a shared secret when
 // ADMIN_TOKEN is set (it is on the public Fly Sprite; unset locally -> open).
 // Send it as the 'x-admin-token' header or ?admin_token= query param. Normal
